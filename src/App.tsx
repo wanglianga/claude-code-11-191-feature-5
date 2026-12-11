@@ -34,7 +34,7 @@ export default function App() {
         <div className="app-layout">
           <div className="app-primary">
             {route.key ? (
-              <QuestionView key={route.key} questionKey={route.key} student={student} />
+              <QuestionView key={route.key} questionKey={route.key} student={student} timed={route.timed} />
             ) : (
               <CatalogHome go={go} />
             )}
@@ -58,6 +58,14 @@ export default function App() {
               </ul>
             </section>
             <section className="help-card">
+              <h2>限时练习</h2>
+              <ul>
+                <li>入口带「限时」：<code>?key=B19&amp;timed=1</code>，共 12 秒，从点「开始限时练习」确认起算。</li>
+                <li>离开页面（切到别的标签页）时间照常经过；回来立即按截止时刻核验剩时与交卷资格。</li>
+                <li>第一个在时限内成功提交的答案生成唯一正式回执；同一练习在另一个标签页再交，只会查到原回执。</li>
+              </ul>
+            </section>
+            <section className="help-card">
               <h2>几何题图怎么看</h2>
               <ul>
                 <li>进甲册第 19 题先出轻量全图概览，答案框立即可写。</li>
@@ -72,7 +80,7 @@ export default function App() {
       <footer className="app-footer">
         <p>
           合成练习样本 · 题图与题面来自题目公开附件（geometry.svg 两条参考线线型原样保留）·
-          本地验收：<code>npm run acceptance</code>
+          本地验收：<code>npm run acceptance</code> · 限时验收：<code>npm run verify:timed</code>
         </p>
       </footer>
 

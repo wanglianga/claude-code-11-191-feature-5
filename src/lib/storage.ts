@@ -4,14 +4,12 @@
  *   甲册 A19 与乙册 B19 即使同号也天然分键，绝不共用可变当前题变量。
  * - 提交镜像沿用 `practice-submitted:<题号>` = `<题号> | <答案>`；
  *   另存完整历史 `wb:submissions:v1` 供“核对已交答案”面板使用。
+ * - 限时练习与唯一正式回执见 practice.ts（`wb:practice:v1:*`、`wb:receipt:v1:*`）。
  */
 import type { QuestionKey } from "../data/lessons";
+import { DRAFT_PREFIX, STORE_CHANGE_EVENT, STUDENT_KEY, SUBMISSIONS_KEY, SUBMIT_MIRROR_PREFIX, LOCK_PREFIX, PRACTICE_PREFIX, RECEIPT_PREFIX } from "./keys";
 
-export const DRAFT_PREFIX = "practice-draft:";
-export const SUBMIT_MIRROR_PREFIX = "practice-submitted:";
-export const SUBMISSIONS_KEY = "wb:submissions:v1";
-export const STUDENT_KEY = "wb:student:v1";
-export const STORE_CHANGE_EVENT = "wb-store-change";
+export { DRAFT_PREFIX, SUBMIT_MIRROR_PREFIX, SUBMISSIONS_KEY, STUDENT_KEY, STORE_CHANGE_EVENT };
 
 export interface Student {
   id: string;
@@ -26,9 +24,11 @@ export interface SubmissionRecord {
   at: number;
   studentId?: string;
   studentName?: string;
+  /** 限时练习的唯一正式回执号；非限时提交也由提交函数生成。 */
+  receiptId?: string;
 }
 
-function emitChange(key: string): void {
+export function emitChange(key: string): void {
   window.dispatchEvent(new CustomEvent(STORE_CHANGE_EVENT, { detail: { key } }));
 }
 
@@ -82,20 +82,6 @@ export function latestSubmission(key: QuestionKey): SubmissionRecord | null {
   return all.length ? all[0] : null; // 写入时新记录 unshift 到队首
 }
 
-export function addSubmission(record: SubmissionRecord): SubmissionRecord[] {
-  const all = listSubmissions().filter((r) => !(r.key === record.key && r.at === record.at));
-  all.unshift(record);
-  try {
-    window.localStorage.setItem(SUBMISSIONS_KEY, JSON.stringify(all.slice(0, 50)));
-    // 与旧样本/外部核对脚本兼容的镜像格式
-    window.localStorage.setItem(SUBMIT_MIRROR_PREFIX + record.key, `${record.key} | ${record.text}`);
-  } catch {
-    /* ignore */
-  }
-  emitChange("submission:" + record.key);
-  return all;
-}
-
 export function getStudent(): Student | null {
   try {
     const raw = window.localStorage.getItem(STUDENT_KEY);
@@ -119,7 +105,20 @@ export function setStudent(student: Student | null): void {
 export function subscribeStore(listener: () => void): () => void {
   const onLocal = () => listener();
   const onStorage = (e: StorageEvent) => {
-    if (e.key && (e.key.startsWith(DRAFT_PREFIX) || e.key === SUBMISSIONS_KEY || e.key === STUDENT_KEY)) listener();
+    if (!e.key) {
+      listener();
+      return;
+    }
+    if (
+      e.key.startsWith(DRAFT_PREFIX) ||
+      e.key.startsWith(PRACTICE_PREFIX) ||
+      e.key.startsWith(RECEIPT_PREFIX) ||
+      e.key.startsWith(LOCK_PREFIX) ||
+      e.key === SUBMISSIONS_KEY ||
+      e.key === STUDENT_KEY
+    ) {
+      listener();
+    }
   };
   window.addEventListener(STORE_CHANGE_EVENT, onLocal);
   window.addEventListener("storage", onStorage);

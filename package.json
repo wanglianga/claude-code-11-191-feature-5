@@ -12,7 +12,10 @@
     "preview": "vite preview --host 127.0.0.1",
     "serve": "node scripts/serve-dist.mjs",
     "verify": "node scripts/verify-e2e.mjs",
-    "acceptance": "npm run build && npm run verify"
+    "acceptance": "npm run build && npm run verify",
+    "verify:timed": "node scripts/verify-timed.mjs",
+    "acceptance:timed": "npm run build && npm run verify:timed",
+    "reproduce:old-timed": "node scripts/reproduce-old-timed-defect.mjs"
   },
   "dependencies": {
     "react": "19.1.0",

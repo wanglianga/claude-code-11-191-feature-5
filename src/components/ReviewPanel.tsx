@@ -1,7 +1,7 @@
 import { listSubmissions } from "../lib/storage";
 import { useStoreTick } from "../lib/useStoreTick";
 
-/** 已交答案核对：按时间倒序展示本机全部提交，跨题（A7/A19/B19）可查。 */
+/** 已交答案核对：按时间倒序展示本机全部提交，跨题（A7/A19/B19）可查；限时题显示唯一回执号。 */
 export default function ReviewPanel() {
   useStoreTick();
   const records = listSubmissions();
@@ -19,7 +19,7 @@ export default function ReviewPanel() {
       ) : (
         <ol className="review-list" data-review-list>
           {records.map((r) => (
-            <li className="review-item" key={`${r.key}-${r.at}`} data-review-item={r.key}>
+            <li className="review-item" key={`${r.key}-${r.at}-${r.receiptId ?? ""}`} data-review-item={r.key}>
               <header className="review-item-head">
                 <strong className="review-item-title">{r.title}</strong>
                 <time dateTime={new Date(r.at).toISOString()}>
@@ -27,6 +27,11 @@ export default function ReviewPanel() {
                 </time>
                 {r.studentName && <span className="tag tag-student">{r.studentName}</span>}
               </header>
+              {r.receiptId && (
+                <p className="review-receipt">
+                  回执 <code data-review-receipt={r.receiptId}>{r.receiptId}</code>
+                </p>
+              )}
               <p className="review-text">{r.text}</p>
             </li>
           ))}

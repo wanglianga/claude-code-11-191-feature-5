@@ -1,11 +1,18 @@
 import { useState } from "react";
 import { QUESTION_ORDER, QUESTIONS, resolveQuestionInput, type QuestionKey } from "../data/lessons";
 import { loadDraft, latestSubmission } from "../lib/storage";
+import { loadPractice, loadReceipt } from "../lib/practice";
 import { useStoreTick } from "../lib/useStoreTick";
 import { wbMetrics } from "../lib/metrics";
 
 /** 常驻目录导航：三个题号入口，按钮 id 与公开样本约定一致（A7/A19/B19）。 */
-export function TopNav({ active, go }: { active: QuestionKey | null; go: (key: QuestionKey) => void }) {
+export function TopNav({
+  active,
+  go,
+}: {
+  active: QuestionKey | null;
+  go: (key: QuestionKey, opts?: { timed?: boolean }) => void;
+}) {
   useStoreTick();
   return (
     <nav className="top-nav" aria-label="题目目录">
@@ -39,8 +46,8 @@ export function TopNav({ active, go }: { active: QuestionKey | null; go: (key: Q
   );
 }
 
-/** 首页目录：大卡片入口 + 题号直达（册别 + 题号）。 */
-export function CatalogHome({ go }: { go: (key: QuestionKey) => void }) {
+/** 首页目录：大卡片入口 + 题号直达（册别 + 题号）+ 限时练习入口。 */
+export function CatalogHome({ go }: { go: (key: QuestionKey, opts?: { timed?: boolean }) => void }) {
   useStoreTick();
   const [book, setBook] = useState<"甲" | "乙">("乙");
   const [no, setNo] = useState("19");
@@ -66,6 +73,7 @@ export function CatalogHome({ go }: { go: (key: QuestionKey) => void }) {
         <p>
           平板上点题号即可作答；草稿按「册别 + 题号」分别保存在本机，切换题目再回来不会串题。
           甲册第 19 题含分层几何题图，乙册第 19 题为文字题，两题同号但草稿各自独立。
+          带「限时」的入口开启 12 秒限时练习：从点「开始限时练习」确认起算，同一题首次成功的答案生成唯一回执。
         </p>
       </div>
 
@@ -95,11 +103,40 @@ export function CatalogHome({ go }: { go: (key: QuestionKey) => void }) {
         )}
       </form>
 
+      <div className="catalog-timed-entry" data-timed-entry>
+        <div className="catalog-timed-text">
+          <strong>限时练习（12 秒）</strong>
+          <span>离开页面时间照算；返回即核验剩时；到时后不可再交；每题只有一份正式回执。</span>
+        </div>
+        <div className="catalog-timed-buttons">
+          {QUESTION_ORDER.map((key) => {
+            const receipt = loadReceipt(key);
+            const practice = loadPractice(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                className="btn btn-timed"
+                data-entry-timed={key}
+                onClick={() => {
+                  wbMetrics.mark(`nav:timed:${key}`);
+                  go(key, { timed: true });
+                }}
+              >
+                {QUESTIONS[key].book}册第 {QUESTIONS[key].no} 题
+                {receipt ? " · 已有回执" : practice ? " · 计时中" : ""}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="catalog-cards">
         {QUESTION_ORDER.map((key) => {
           const meta = QUESTIONS[key];
           const draft = loadDraft(key);
           const submitted = latestSubmission(key);
+          const receipt = loadReceipt(key);
           return (
             <button
               key={key}
@@ -116,7 +153,9 @@ export function CatalogHome({ go }: { go: (key: QuestionKey) => void }) {
               <span className="catalog-card-prompt">{meta.prompt}</span>
               <span className="catalog-card-tags">
                 {meta.hasFigure ? <span className="tag tag-figure">几何题图 · 两条参考线</span> : <span className="tag tag-text">文字题</span>}
-                {submitted ? (
+                {receipt ? (
+                  <span className="tag tag-done">已有正式回执</span>
+                ) : submitted ? (
                   <span className="tag tag-done">已交答案</span>
                 ) : draft ? (
                   <span className="tag tag-draft">草稿 {draft.length} 字</span>

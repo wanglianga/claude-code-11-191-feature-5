@@ -1,0 +1,91 @@
+{
+  "oldSampleHost": "http://127.0.0.1:8765/?case=5&key=B19",
+  "oldSampleServer": "旧版 release/ + sample_host.py（Python ThreadingHTTPServer）",
+  "implementation": "let displaySeconds = 12; setInterval(tick, 1000); tick(){ displaySeconds -= 1; submit.disabled = !left; }（无绝对截止时刻，仅在 tick 内刷新）",
+  "steps": [
+    "打开 ?case=5&key=B19，点 #start 开始限时练习",
+    "读到初始 #clock 文本，读取 #submit.disabled",
+    "冻结页面 2.5 秒（模拟切到别的标签页）",
+    "恢复后立刻读 #clock 与 #submit.disabled",
+    "等一次 1s tick 后再读 #clock"
+  ],
+  "observed": {
+    "freezeReturn": {
+      "before": {
+        "clock": "剩余 12 秒",
+        "submitDisabled": false,
+        "displaySecondsNote": "tick 之后 displaySeconds=12"
+      },
+      "pauseWall": 1796951585599,
+      "resumeWall": 1796951588104,
+      "realElapsedMs": 2505,
+      "timeline": [
+        {
+          "text": "",
+          "at": 1796951584769
+        },
+        {
+          "text": "剩余 12 秒",
+          "at": 1796951584800
+        },
+        {
+          "text": "剩余 11 秒",
+          "at": 1796951588105
+        },
+        {
+          "text": "剩余 10 秒",
+          "at": 1796951588105
+        },
+        {
+          "text": "剩余 9 秒",
+          "at": 1796951588657
+        }
+      ],
+      "clockMutationsDuringFreeze": 0,
+      "lastBeforeFreeze": {
+        "text": "剩余 12 秒",
+        "at": 1796951584800
+      },
+      "firstAfterResume": {
+        "text": "剩余 11 秒",
+        "at": 1796951588105
+      },
+      "immediatelyAfterResume": {
+        "clock": "剩余 9 秒",
+        "submitDisabled": false,
+        "time": 1796951589211
+      }
+    },
+    "crossDeadlineSimulation": {
+      "ticks": [
+        {
+          "afterTick": 3,
+          "clock": "剩余 11 秒",
+          "submitDisabled": false
+        },
+        {
+          "afterTick": 2,
+          "clock": "剩余 10 秒",
+          "submitDisabled": false
+        },
+        {
+          "afterTick": 1,
+          "clock": "剩余 9 秒",
+          "submitDisabled": false
+        }
+      ],
+      "onReturnFirstFrame": {
+        "clock": "剩余 9 秒",
+        "submitDisabled": false,
+        "note": "返回首帧，未等 tick：仍显示离开时的数且可交卷"
+      },
+      "afterNextTick": {
+        "clock": "剩余 8 秒",
+        "submitDisabled": false
+      },
+      "realElapsedNote": "离开期间真实时间可已超过 12s，但本地 displaySeconds 完全不知道"
+    }
+  },
+  "defect1": "旧页只按 setInterval 回调次数递减 displaySeconds。本次冻结/离开真实经过 2505ms，冻结期间 #clock 变化 0 次（离开时停在 剩余 12 秒）；恢复后第一次刷新仍是 剩余 11 秒（比离开时只少 1 秒，完全不反映已过去的 2505ms）。即题述：先显示离开时的数，等下一次刷新才变，且刷新只减 1 不按真实时间。正确实现应显示按绝对截止时刻算出的真实剩时（本交付见 reports/timed-verification.md T1）。",
+  "defect2": "旧版只按本地 displaySeconds 递减判断，不读绝对截止时刻：离开跨过 12s 截止后再返回，首帧 displaySeconds 仍 >0，submit.disabled=false（能点交卷），直到下一次 tick 才置为‘本次已到时’。模拟：{\"ticks\":[{\"afterTick\":3,\"clock\":\"剩余 11 秒\",\"submitDisabled\":false},{\"afterTick\":2,\"clock\":\"剩余 10 秒\",\"submitDisabled\":false},{\"afterTick\":1,\"clock\":\"剩余 9 秒\",\"submitDisabled\":false}],\"onReturnFirstFrame\":{\"clock\":\"剩余 9 秒\",\"submitDisabled\":false,\"note\":\"返回首帧，未等 tick：仍显示离开时的数且可交卷\"},\"afterNextTick\":{\"clock\":\"剩余 8 秒\",\"submitDisabled\":false},\"realElapsedNote\":\"离开期间真实时间可已超过 12s，但本地 displaySeconds 完全不知道\"}"
+}

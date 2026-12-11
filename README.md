@@ -15,6 +15,25 @@
 
 ---
 
+## 0. 本次迭代新增：限时练习（计时 / 返回立即核验 / 唯一正式回执）
+
+在前述练习册之上新增**限时练习**，专门修复附件旧版样本 `?case=5` 的两个计时缺陷（旧版证据见 `reports/baseline-timed-defect.json`）：
+
+1. **离开再返回仍显示旧数字**——旧版只用一个本地 `displaySeconds` 每秒减一，且只在 `setInterval` 里刷新；切到别的标签页再回来，先看到的是离开时的旧数，下一次 tick 才变。
+2. **到时瞬间短暂出现可交卷**——旧版只按本地递减次数判断资格，离开期间真实时间已过截止时，返回首帧仍显示“剩余 n 秒”且交卷按钮可点，点了还会真的记一次提交。
+
+本交付的对应实现（`src/lib/practice.ts` + `src/components/QuestionView.tsx`）：
+
+- **计时以绝对截止时刻为准**：点「开始限时练习」确认开始时把 `startedAt / durationMs / deadline`（12 秒）写入本机 `wb:practice:v1:<题号>`（另写公开样本兼容键 `practice-limit:<题号>` = 绝对截止毫秒）。显示每次都由 `deadline - Date.now()` 重算，页面暂停/被冻结期间时间照常经过。
+- **恢复可见立即核验**：监听 `visibilitychange` / `pageshow`，在事件同一个任务里同步重算剩时、重判交卷资格、直写 `#clock` 文本，再在两帧内落定状态；`?measure=1` 面板与报告都记录“可见后多久完成核验”。到时后按钮禁用，且即使按钮状态尚未刷新，写入前仍以 `Date.now()` 复核拒绝。
+- **唯一正式回执**：同题只有一条 `wb:receipt:v1:<题号>` 回执。首个在时限内**成功落库**（`localStorage` 已可靠保存，与是否已渲染无关）的答案生成唯一回执；之后任何页面再交都只读回原回执，绝不覆盖。回执出现后答案框只读、交卷按钮禁用。
+- **跨标签页提交租约**：提交用带过期时间（300ms）的 `localStorage` 租约协调。持锁页若在落库前被挂起，另一页最多等一个租约即可接管，不会“一直等到超时”；持锁页恢复后发现租约失效就放弃写入、改读回执，迟到写入不会覆盖已保存的原回执。
+- **最后 3 秒连续作答不被计时干扰**：草稿同步落库，字符可见由 `requestAnimationFrame` 确认，计时器/网络不参与输入路径。
+
+入口：`?key=B19&timed=1`（或首页「限时练习」区的按钮）。`timed` 省略为 0 或 `?timed=0` 即回到原来的不限时练习（不限时行为保持不变，可多次提交并进入核对历史）。
+
+---
+
 ## 1. 环境与快速开始
 
 运行时：Node.js 22（本容器固定入口 `/opt/node-22/bin/node`、`/opt/node-22/bin/npm`，默认 PATH 已指向）；构建仅需 npm 依赖。验收脚本使用已预装的 Playwright Chromium（`~/.cache/ms-playwright/chromium-1255`）。
@@ -72,6 +91,8 @@ docker compose up --build
   - `?measure=1` —— 显示右下角实时测量面板（关键时间标记与题图字节），完整数据在 `window.__WB__`
 - 关键 DOM 契约：`#heading`（题目标题）、`#prompt`（题干）、`#answer`（文本域，**无 disabled**）、`#submit`（交答案）、`#message`（aria-live 状态）、`#diagram[data-figure-viewer]`（几何题图容器）、`[data-line-focus="1|2"]`、`[data-view="full|intersection"]`、`[data-review-panel]`。
 - 存储：草稿 `practice-draft:<KEY>`（纯文本）；提交镜像 `practice-submitted:<KEY> = "<KEY> | <答案>"`；完整提交历史 `wb:submissions:v1`；学生 `wb:student:v1`。
+- 限时练习存储：`wb:practice:v1:<KEY>`（开始时刻/时长/绝对截止/会话号，跨标签页共享）；`wb:receipt:v1:<KEY>`（唯一正式回执）；`wb:submit-lock:v1:<KEY>`（提交租约，带过期时间）；公开样本兼容键 `practice-limit:<KEY>`（绝对截止毫秒）、`practice-count:<KEY>`（成功交卷次数）。
+- `?timed=1` 显示 `#clock`（`data-timed-state` = `idle|running|final-3s|expired`、`data-remaining-ms`、`data-expired`）、`#start`、`[data-timed-panel]`；`#submit` 带 `data-submit-eligible`；回执 `[data-receipt="<KEY>"]`（`data-receipt-id`）；提交结果 `[data-submit-outcome]`（`data-submit-waited-ms`）；输入时延 `[data-input-max-latency-ms]`；返回核验耗时 `[data-visibility-lag-ms]`。
 
 ---
 
@@ -131,6 +152,32 @@ npm run acceptance
 - `r3_race_loading-02-b19-after-return.png`：加载中返回 B19 后的正确画面（与旧版 `baseline-old-race3-bug.png` 形成对照）；
 - `r0-02-control-reload-restore.png`：三次连写后刷新恢复。
 
+### 限时练习专项验收（实际执行结果）
+
+```sh
+npm run acceptance:timed
+# 等价于：npm run build && node scripts/verify-timed.mjs
+# 产物：reports/timed-verification.md（人读）、reports/timed-metrics.json（原始数据）、
+#       reports/screenshots/timed-*.png（各阶段实际画面）
+```
+
+脚本用真实 Chromium、双标签页同会话、5 Mbps/100ms，每个场景独立空缓存上下文与独立的同题练习；挂起用 CDP `Debugger.pause`（渲染进程整体暂停，等同标签页被挂起），恢复用 `Debugger.resume`。最近一次完整运行（2026-12-11，退出码 0）：**45/45 硬断言通过**；逐次精确数值以 `reports/timed-verification.md` 与 `reports/timed-metrics.json` 为准（下表为最近一次运行的实测值，网络与调度抖动会带来小幅波动）。
+
+| 验收项 | 要求 | 实测 | 结论 |
+| --- | --- | --- | --- |
+| 计时从“确认开始”起算 | 截止 = 开始 + 12s | `deadline - startedAt = 12000` | ✅ |
+| 切出 1.2s 返回的剩时 | 立即正确、≤200ms | 同一任务内同步更新（`syncMs ≈ 0.3ms`），两帧内落定 `lagMs ≈ 20ms`；显示“剩余 11 秒” | ✅ |
+| 离开期间到时返回 | 立即显示“已到时”、不可交卷、≤200ms | 同步显示“本次已到时”，按钮禁用；`lagMs ≈ 27ms` | ✅ |
+| 返回后仍能作答 | 到时后仍可写草稿 | 草稿写入成功；交卷保持禁用 | ✅ |
+| 到时后强制点击交卷 | 被拒绝、无回执 | 用原生 `click()` 绕过禁用后仍无回执、无交卷记录 | ✅ |
+| 最后 3 秒连续输入 | 输入→字符可见 ≤100ms | 6 次采样最大 **7ms** | ✅ |
+| 同题两标签页再交 | 只查到原回执 | A 首次回执 = B 迟到查到的回执（同一回执号），A 首次等待 ≈0.28s；B 页在自己标签页看到原回执后按钮保持禁用，迟到再交在存储层只认原回执 | ✅ |
+| 关闭重开 | 仍只一份回执、答案一致 | 历史 1 条、回执号一致；重开后不可再交、答案框只读 | ✅ |
+| 临界竞争：A 挂起于“已保存”时点 | B 须在截止前正常提交 | B 页点击前已跨标签看到 A 的回执（按钮禁用），B 页迟到点击等待 **268ms**、只认原回执；唯一回执为 A 页答案 | ✅ |
+| 临界竞争：A 挂起于“尚未保存”时点 | 同上，A 迟到写入不得覆盖 | B 等待 **181ms**（提交函数计时 181ms）；唯一回执为 B 页答案；A 恢复后只认该回执 | ✅ |
+
+两种挂起时点两页最终认领的回执/答案一致，关掉两页重开仍各只有一份回执。旧版同一缺陷的实测复现见 `reports/baseline-timed-defect.json`（脚本 `npm run reproduce:old-timed`，读工作区 `.fixture/` 的附件旧版 `release/`）：冻结 2.5s 期间 `#clock` 变化 0 次，恢复后只按 tick 少 1 秒，完全不反映真实经过；按旧算法推演跨过截止后返回首帧仍可交卷。
+
 ### 手工验证建议（与自动化同路径）
 
 ```sh
@@ -139,6 +186,10 @@ npm run build && npm run serve     # 或 docker compose up --build
 # 1) 打开 /?key=B19，立即输入 —— 状态栏应在 1.5s 内出现“草稿已自动保存 · B19”，Network 无 figure/ 请求
 # 2) 点目录“甲册第 19 题” —— 约 0.4s 内概览可辨、答案框可写；点“参考线①/②”观察按需请求与字节
 # 3) A19 加载中点“乙册第 19 题”快速切回 —— 输入只进 B19；可在 Application→Local Storage 核对两个键
+
+# 4) 限时练习：打开 /?key=B19&timed=1，点“开始限时练习”后切到别的标签页待十几秒再切回
+#    —— 回来第一眼即显示真实剩时或“本次已到时”；到时后交卷按钮不可点
+# 5) 同一练习在两个标签页同时打开 timed：一页先交，另一页再交 —— 两页显示同一份正式回执
 ```
 
 ---
@@ -158,7 +209,9 @@ npm run build && npm run serve     # 或 docker compose up --build
 ├── scripts/
 │   ├── build-figure-layers.mjs   # 公开样本 SVG → 概览 + 两参考线分层 + 清单/TS 元数据
 │   ├── serve-dist.mjs            # 零依赖静态服务器（MIME/缓存头/JSONL 请求日志）
-│   └── verify-e2e.mjs            # Playwright 五组验收 + 报告生成（39 断言）
+│   ├── verify-e2e.mjs            # Playwright 五组验收 + 报告生成（39 断言）
+│   ├── verify-timed.mjs          # 限时练习专项验收（计时/返回核验/唯一回执/临界竞争，40 断言）
+│   └── reproduce-old-timed-defect.mjs  # 旧版 ?case=5 计时缺陷复现（生成 reports/baseline-timed-defect.json）
 ├── public/
 │   ├── lessons/{A7,A19,B19}.json # 与附件一致的题库
 │   ├── lessons/geometry.svg      # 公开样本完整清晰题图（字节级原样，预算标尺）
